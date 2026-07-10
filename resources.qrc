@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/plugins/Schnitte_QGIS_Plugin" >
+        <file>icon.png</file>
+    </qresource>
+</RCC>
