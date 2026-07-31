@@ -2,77 +2,83 @@ import processing
 from qgis.core import QgsField
 from qgis.PyQt.QtCore import QVariant
 from .length_2d import length_2d_onepoint
-
-def regularpoints(line_fordist, line_disttarget, fieldvalue_topic, interval):
     
-    regular_points = processing.run('native:pointsalonglines', {
-        'INPUT': line_fordist,
+def regularpoints(layer_line_fordistcalc,
+                  layer_line_disttarget,
+                  fieldvalue_topic,
+                  interval):
+    
+    layer_regpoints = processing.run('native:pointsalonglines', {
+        'INPUT': layer_line_fordistcalc,
         'DISTANCE': interval,
         'START_OFFSET': 0,
         'END_OFFSET': 0,
         'OUTPUT': 'memory:',
     })['OUTPUT']
-
-    regular_points.dataProvider().deleteAttributes(list(range(regular_points.fields().count())))
-    regular_points.updateFields()
-
-    regular_points = processing.run('native:addautoincrementalfield', {
-        'INPUT': regular_points,
-        'FIELD_NAME': '_order',
-        'START': 0,
-        'OUTPUT': 'memory:',
-    })['OUTPUT']
-
-    regular_points = processing.run('native:joinbynearest', {
-        'INPUT': regular_points,
-        'INPUT_2': line_disttarget,
-        'FIELDS_TO_COPY': [],
-        'DISCARD_NONMATCHING': False,
-        'PREFIX': '',
-        'NEIGHBORS': 1,
-        'MAX_DISTANCE': 0.01,
-        'OUTPUT': 'memory:',
-    })['OUTPUT']
-
-    regular_points = processing.run('native:orderbyexpression', {
-        'INPUT': regular_points,
-        'EXPRESSION': '"_order"',
-        'ASCENDING': True,
-        'NULLS_FIRST': False,
-        'OUTPUT': 'memory:',
-    })['OUTPUT']
-
+    
+    layer_regpoints.dataProvider().deleteAttributes(list(range(layer_regpoints.fields().count())))
+    layer_regpoints.updateFields()
+    
+    layer_regpoints = processing.run('native:addautoincrementalfield', {
+            'INPUT': layer_regpoints,
+            'FIELD_NAME': '_order',
+            'START': 0,
+            'OUTPUT': 'memory:',
+        })['OUTPUT']
+    
+    layer_regpoints = processing.run('native:joinbynearest', {
+            'INPUT': layer_regpoints,
+            'INPUT_2': layer_line_disttarget,
+            'FIELDS_TO_COPY': [],
+            'DISCARD_NONMATCHING': False,
+            'PREFIX': '',
+            'NEIGHBORS': 1,
+            'MAX_DISTANCE': 0.01,
+            'OUTPUT': 'memory:',
+        })['OUTPUT']
+    
+    layer_regpoints = processing.run('native:orderbyexpression', {
+            'INPUT': layer_regpoints,
+            'EXPRESSION': '"_order"',
+            'ASCENDING': True,
+            'NULLS_FIRST': False,
+            'OUTPUT': 'memory:',
+        })['OUTPUT']
+    
+    ######################################################################################
+    
     fields_to_delete = ['n', 'distance', 'feature_x', 'feature_y', 'nearest_x', 'nearest_y', '_order']
     indices_to_delete = [
-        regular_points.fields().indexOf(f)
+        layer_regpoints.fields().indexOf(f)
         for f in fields_to_delete
-        if regular_points.fields().indexOf(f) != -1
+        if layer_regpoints.fields().indexOf(f) != -1
     ]
     if indices_to_delete:
-        regular_points.dataProvider().deleteAttributes(indices_to_delete)
-        regular_points.updateFields()
+        layer_regpoints.dataProvider().deleteAttributes(indices_to_delete)
+        layer_regpoints.updateFields()
         
-    regular_points.dataProvider().addAttributes([
+    ######################################################################################
+    
+    layer_regpoints.dataProvider().addAttributes([
         QgsField('topic',    QVariant.String, len=100),
-        QgsField('distance', QVariant.Double, prec=2),
+        QgsField('distance', QVariant.Double, prec=4),
     ])
-    regular_points.updateFields()
-    
-    topic_idx    = regular_points.fields().indexOf('topic')
-    distance_idx = regular_points.fields().indexOf('distance')
-    
-    regular_points.dataProvider().changeAttributeValues({
+    layer_regpoints.updateFields()
+        
+    topic_idx    = layer_regpoints.fields().indexOf('topic')
+    distance_idx = layer_regpoints.fields().indexOf('distance')
+        
+    layer_regpoints.dataProvider().changeAttributeValues({
         feat.id(): {topic_idx: fieldvalue_topic}
-        for feat in regular_points.getFeatures()
+        for feat in layer_regpoints.getFeatures()
     })
-
-    first_line = next(line_fordist.getFeatures())
+    
+    first_line = next(layer_line_fordistcalc.getFeatures())
     dist_updates = {}
-    for feat in regular_points.getFeatures():
+    for feat in layer_regpoints.getFeatures():
         dist = length_2d_onepoint(feat, first_line)
         dist_updates[feat.id()] = {distance_idx: dist}
-    regular_points.dataProvider().changeAttributeValues(dist_updates)
-    
-    return regular_points
-    
+    layer_regpoints.dataProvider().changeAttributeValues(dist_updates)
+        
+    return layer_regpoints
     

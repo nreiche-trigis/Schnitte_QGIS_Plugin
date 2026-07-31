@@ -2,55 +2,56 @@ import processing
 from qgis.core import QgsVectorLayer, QgsFeature, QgsGeometry, QgsPointXY
 
 
-def layout_upperedge(layer_allpoints, layoutparams_dict):
+def layout_upperedge(layer_points, layoutparams_dict):
 
-    crs = layer_allpoints.crs().authid()
-    result_layer = QgsVectorLayer(f'Point?crs={crs}', 'result', 'memory')
-    result_layer.dataProvider().addAttributes(layer_allpoints.fields())
-    result_layer.updateFields()
+    # Constant layout parameters, pulled out of the loop once.
+    origin_x         = layoutparams_dict['value_table_origin_x']
+    scalelength      = layoutparams_dict['value_scalelength']
+    scaleheight      = layoutparams_dict['value_scaleheight']
+    startofsection_y = layoutparams_dict['value_startofsection_y']
+    first_demheight  = layoutparams_dict['value_firstdemheight']
+    field_section    = layoutparams_dict['field_section']
 
-    for feat in layer_allpoints.getFeatures():
+    crs = layer_points.crs().authid()
+    layer_result = QgsVectorLayer(f'Point?crs={crs}', 'upperedge_layout', 'memory')
+    layer_result.dataProvider().addAttributes(layer_points.fields())
+    layer_result.updateFields()
+
+    # One point per real vertex (the upper pipe edge), collected for a single batch insert.
+    features = []
+    for feat in layer_points.getFeatures():
+        if feat['topic'] != 'vertex':
+            continue
 
         value_distance        = feat['distance']
         value_demheight       = feat['dem_height']
         value_upperedgeheight = feat['upperedge_height']
-        value_topic           = feat['topic']
+        if None in (value_demheight, value_upperedgeheight, first_demheight):
+            continue
 
-        ####################################################################
+        dem_y = startofsection_y + (value_demheight - first_demheight) / scaleheight
+        x_new = origin_x + value_distance / scalelength
+        y_new = dem_y - (value_demheight - value_upperedgeheight) / scaleheight
 
-        if (value_topic == 'vertex'):
+        point_feat = QgsFeature(layer_result.fields())
+        point_feat.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(x_new, y_new)))
+        point_feat.setAttributes(feat.attributes())
+        features.append(point_feat)
 
-            x_new = layoutparams_dict['value_origin_x'] + (value_distance / layoutparams_dict['value_scalelength'])
+    layer_result.dataProvider().addFeatures(features)
 
-            #y_new = ((value_upperedgeheight - value_firstupperedgeheight) / value_scaleheight) + (layoutparams_dict.layoutparam_y_75p / 1000) - ((value_firstdemheight - value_firstupperedgeheight) / value_scaleheight)
-            
-            y_new = layoutparams_dict['value_startofsection_y'] + ((value_demheight - layoutparams_dict['value_firstdemheight']) / layoutparams_dict['value_scaleheight']) - ((value_demheight - value_upperedgeheight) / layoutparams_dict['value_scaleheight'])
-
-            ####################################################################
-
-            new_feat = QgsFeature(result_layer.fields())
-            new_feat.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(x_new, y_new)))
-            new_feat.setAttributes(feat.attributes())
-            result_layer.dataProvider().addFeature(new_feat)
-
-    result_layer = processing.run('native:pointstopath', {
-        'INPUT': result_layer,
+    # Connect the points per section into a path (ordered by station), then clean up the geometry.
+    layer_result = processing.run('native:pointstopath', {
+        'INPUT': layer_result,
         'ORDER_EXPRESSION': '"distance"',
-        'GROUP_EXPRESSION': f'"{layoutparams_dict['field_section']}"',
+        'GROUP_EXPRESSION': f'"{field_section}"',
         'OUTPUT': 'memory:',
     })['OUTPUT']
 
-    #result_layer = processing.run('native:removeduplicatevertices', {
-        #'INPUT': result_layer,
-        #'TOLERANCE': 1e-6,
-        #'USE_Z_VALUE': False,
-        #'OUTPUT': 'memory:',
-    #})['OUTPUT']
-
-    result_layer = processing.run('native:fixgeometries', {
-        'INPUT': result_layer,
+    layer_result = processing.run('native:fixgeometries', {
+        'INPUT': layer_result,
         'METHOD': 1,
         'OUTPUT': 'memory:',
     })['OUTPUT']
 
-    return result_layer
+    return layer_result

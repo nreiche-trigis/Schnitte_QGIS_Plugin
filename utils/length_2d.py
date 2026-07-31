@@ -30,7 +30,7 @@ def length_2d_twopints(point_start, point_end, line):
     dist_start = line_geom.lineLocatePoint(point_start.geometry())
     dist_end   = line_geom.lineLocatePoint(point_end.geometry())
 
-    dist_diff = round(dist_end - dist_start, 2)
+    dist_diff = round(dist_end - dist_start, 4)
 
     ########################################################################
 
@@ -63,7 +63,7 @@ def length_2d_onepoint(point, line):
 
     dist = line_geom.lineLocatePoint(point.geometry())
 
-    dist = round(dist, 2)
+    dist = round(dist, 4)
 
     ########################################################################
 

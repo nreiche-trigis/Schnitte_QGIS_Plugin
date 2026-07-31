@@ -8,9 +8,16 @@ Aufruf mit Parametern (keine Instanz-Attribute noetig):
 
 Parameter:
     maxdistance   oberer Rand des Zielbereichs (unterer Rand ist 0).
-    minspace      Mindestabstand zwischen den Punkten (nur mingapspacing);
-                  None oder <= 0 -> automatisch (halber Uniform-Abstand).
-    anchor_ends   True: kleinste Zahl hart auf 0, groesste hart auf maxdistance.
+    minspace      Mindestabstand zwischen den Punkten (nur mingapspacing, erforderlich > 0).
+    anchor_ends   True:  Anfang und Ende werden HART auf ihre Zielpositionen gezwungen.
+                         mingapspacing:        die realen Originalwerte (kleinster/groesster
+                                               Wert der Gruppe) - Start/Ende bleiben exakt.
+                         uniformlinearspacing: 0 bzw. maxdistance.
+                  False: Endpunkte bleiben, wo die Strategie sie berechnet; bei mingapspacing
+                         koennen sie durch den erzwungenen Mindestabstand leicht wandern.
+                  Hinweis: Ist die reale Ausdehnung der Gruppe kleiner als (n-1)*minspace,
+                  kollidiert das harte Festnageln mit dem Mindestabstand - dann gewinnt das
+                  Anchoring (die Randabstaende koennen minspace unterschreiten).
 
 Eigenschaften:
   - Output ist GARANTIERT duplikatfrei (strikt aufsteigend nach Rang).
@@ -19,7 +26,6 @@ Eigenschaften:
 
 Dependency-frei (nur Standardbibliothek).
 """
-
 
 class DistanceList(list):
 
@@ -38,21 +44,14 @@ class DistanceList(list):
             out[orig] = sorted_out[pos]
         return out
 
-    # Verankerung wirkt auf die SORTIERTE Ausgabe (Rang 0 -> 0, Rang n-1 -> D).
-    def _anchor(self, sorted_out: list, maxdistance: float, anchor_ends: bool) -> list:
+    # Verankerung wirkt auf die SORTIERTE Ausgabe: Rang 0 wird hart auf lo gezwungen,
+    # Rang n-1 hart auf hi. Welche Endwerte das sind, entscheidet der Aufrufer
+    # (mingapspacing: die realen Originalwerte; uniformlinearspacing: 0 / maxdistance).
+    def _anchor(self, sorted_out: list, lo: float, hi: float, anchor_ends: bool) -> list:
         if anchor_ends and len(sorted_out) >= 2:
-            sorted_out[0] = 0.0
-            sorted_out[-1] = float(maxdistance)
+            sorted_out[0] = float(lo)
+            sorted_out[-1] = float(hi)
         return sorted_out
-
-    # Proportionale Min-Max-Lage auf bereits sortierten Werten (privat).
-    def _rescale(self, vals: list, maxdistance: float) -> list[float]:
-        n = len(vals)
-        lo, hi = vals[0], vals[-1]         # vals ist sortiert -> min, max
-        if hi == lo:
-            return [0.0] * n
-        span = hi - lo
-        return [(v - lo) / span * maxdistance for v in vals]
 
     # ------------------------------------------------------------------ #
     # oeffentliche Strategien (garantiert duplikatfrei)                   #
@@ -65,36 +64,36 @@ class DistanceList(list):
         if n == 0:
             return []
         if n == 1:
-            return [0.0]
+            return [float(self[0])]   # ein einzelner Punkt bleibt an seiner realen Position
         order = self._order()
         out = [i * maxdistance / (n - 1) for i in range(n)]
-        out = self._anchor(out, maxdistance, anchor_ends)
+        out = self._anchor(out, 0.0, maxdistance, anchor_ends)
         return self._scatter(out, order)
 
     # Min-Gap Spacing - minimale Verschiebung unter Mindestabstand (PAVA).
     # Erzwingt Abstand minspace > 0 zwischen ALLEN Punkten -> duplikatfrei,
     # auch bei doppelten/identischen Eingabewerten. Cluster werden symmetrisch
     # um ihren Schwerpunkt aufgespreizt; passende Punkte bleiben liegen.
-    def mingapspacing(self, maxdistance: float, minspace: float = None,
+    def mingapspacing(self, maxdistance: float, minspace: float,
                       anchor_ends: bool = True) -> list[float]:
         n = len(self)
         if n == 0:
             return []
         if n == 1:
-            return [0.0]
+            return [float(self[0])]   # ein einzelner Punkt bleibt an seiner realen Position
         D = float(maxdistance)
-        g = minspace
-        if g is None or g <= 0:            # ohne positiven Abstand keine Garantie
-            g = 0.5 * D / (n - 1)
+        g = float(minspace)
+
         # Machbarkeit: passen n Punkte mit Abstand g in [0, D]?
         if (n - 1) * g > D:
-            # nicht erfuellbar -> maximal moeglicher (gleichmaessiger) Abstand
+            # nicht erfuellbar -> Mindestabstand stauchen (gleichmaessig ueber [0, D])
             return self.uniformlinearspacing(D, anchor_ends)
 
         order = self._order()
         vals = [self[i] for i in order]           # aufsteigend sortiert
-        t = self._rescale(vals, D)                # proportionale Ziellage
-        tp = [t[i] - i * g for i in range(n)]     # Substitution -> Isotonie
+        # Ziellage = die realen Werte selbst (nicht auf [0, D] gestreckt). Die Substitution
+        # tp[i] = vals[i] - i*g wandelt die Mindestabstands- in eine Monotoniebedingung.
+        tp = [vals[i] - i * g for i in range(n)]
 
         # PAVA: monotone L2-Anpassung; benachbarte Verletzer poolen.
         means, counts = [], []
@@ -115,5 +114,6 @@ class DistanceList(list):
         h = [0.0 if x < 0.0 else (M if x > M else x) for x in h]
 
         out = [h[i] + i * g for i in range(n)]    # Ruecksubstitution
-        out = self._anchor(out, D, anchor_ends)
+        # anchor_ends: Anfang/Ende hart auf ihre REALEN Originalwerte (vals[0]/vals[-1]).
+        out = self._anchor(out, vals[0], vals[-1], anchor_ends)
         return self._scatter(out, order)          # zurueck in Originalreihenfolge

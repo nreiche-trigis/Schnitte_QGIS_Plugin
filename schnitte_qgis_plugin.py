@@ -36,13 +36,13 @@ from .schnitte_qgis_plugin_dialog import SchnitterstellungDialog
 from .utils.layoutparams import layoutparams
 from .utils.preprocessing_section import preprocessing_section
 from .utils.elongation_section import elongation_section
-from .utils.upperedge_withattr import upperedge_withattr
+from .utils.upperedge import upperedge
 from .utils.originalvertices import originalvertices
 from .utils.regularpoints import regularpoints
 from .utils.intersection import intersection
-from .utils.heightsampling import heightsampling
-from .utils.field_centerdist import field_centerdist
-from .utils.field_offset import field_offset
+from .utils.heightattribution import heightattribution
+from .utils.disttocenter import disttocenter
+from .utils.offsetting import offsetting
 from .utils.layout_demline import layout_demline
 from .utils.layout_upperedge import layout_upperedge
 from .utils.layout_loweredge import layout_loweredge
@@ -53,7 +53,7 @@ from .utils.layout_section import layout_section
 from .utils.layout_crossing_circles import layout_crossing_circles
 from .utils.layout_fixed import layout_fixed
 from .utils.layout_central import layout_central
-from .utils.layout_points import layout_points
+from .utils.layout_textpoints import layout_textpoints
 from .utils.preprocessing_layers import preprocessing_layers
 import os.path
 
@@ -260,13 +260,14 @@ class Schnitterstellung:
 			value_scaleheight = self.dlg.value_selected_scaleheight()
 			value_scalelength = self.dlg.value_selected_scalelength()
    
-			value_origin_x = self.dlg.value_selected_origin_x()
-			value_origin_y = self.dlg.value_selected_origin_y()
+			value_table_origin_x = self.dlg.value_selected_origin_x()
+			value_table_origin_y = self.dlg.value_selected_origin_y()
    
-			value_table_labelminspace = 0.003
-			value_table_rowheightsmall = 0.01
-			value_table_rowheightlarge = 0.02
-			value_table_rowlength = 0.06
+			value_table_cell_minwidth = 0.003
+			value_table_rowsmall_height = 0.01
+			value_table_rowlarge_height = 0.02
+			value_table_labelbox_width = 0.06
+			value_table_metainfolabel_height = 0.006
 			
    			###########################################################################################
    
@@ -319,22 +320,24 @@ class Schnitterstellung:
 					ogr.GetDriverByName('GPKG').CreateDataSource(path_gpkg)
     
 				###########################################################################################	
-      
-				#layoutparams_dict = layoutparams_dict(value_layoutheight, value_layoutlength)		
+	
+				layer_section_original = preprocessing_section(layer_section, 
+                                                   				layer_bb_iter)
     
-				layer_section_original = preprocessing_section(layer_section, layer_bb_iter)
-				layer_section_original.setName(f'layer_section_original_{value_bb}')
-    
-				layer_section_elongated = elongation_section(layer_section_original, layer_bb_iter)
-				layer_section_elongated.setName(f'layer_section_elongated_{value_bb}')
+				layer_section_elongated = elongation_section(layer_section_original, 
+                                                 				layer_bb_iter)
     
 				layer_section_preprocessed = layer_section_elongated if check_elongation else layer_section_original
 				layer_section_preprocessed.setName(f'layer_section_preprocessed_{value_bb}')
 				QgsProject.instance().addMapLayer(layer_section_preprocessed)
-   
+       
 				###########################################################################################
 
-				for feature_section_preprocessed in layer_section_preprocessed.getFeatures():
+				# Total number of section lines of this bounding box, determined up front so the
+				# maximum is already available during the first iteration and every one after it.
+				value_sectioniterator_max = layer_section_preprocessed.featureCount()
+
+				for value_sectioniterator, feature_section_preprocessed in enumerate(layer_section_preprocessed.getFeatures(), start=1):
        
 					layer_section_preprocessed_iter = QgsVectorLayer(
 						f'{QgsWkbTypes.displayString(layer_section_preprocessed.wkbType())}?crs={layer_section_preprocessed.crs().authid()}',
@@ -347,249 +350,267 @@ class Schnitterstellung:
     
 					#############################################################################################################
     
-					layer_upperedge_withattr = upperedge_withattr(layer_section_preprocessed_iter, 
-                                                       					layer_section, 
-                                                           				field_section)
-
-					layer_upperedge_withattr.setName(f'layer_upperedge_withattr')
-					#QgsProject.instance().addMapLayer(layer_upperedge_withattr)
+					layer_upperedge = upperedge(layer_section_preprocessed_iter, 
+                                                layer_section, 
+                                                field_section)
+					layer_upperedge.setName(f'layer_upperedge')
+					QgsProject.instance().addMapLayer(layer_upperedge)
      
-					############################################################################################################
+					#############################################################################################################
      
-					layer_originalvertices = originalvertices(layer_section_preprocessed_iter, 
-																	layer_upperedge_withattr,
-																	layer_section,
-																	field_section,
-                                                       				"vertex")
-     
+					layer_originalvertices = originalvertices(layer_section_preprocessed_iter,
+                                               					layer_upperedge,
+                                                    			layer_section,
+                                                    			field_section,
+                                                    			"vertex")
 					layer_originalvertices.setName(f'layer_originalvertices')
-					#QgsProject.instance().addMapLayer(layer_originalvertices)
-     
+					QgsProject.instance().addMapLayer(layer_originalvertices)
+
     				############################################################################################################
 
-					layer_finepoints = regularpoints(layer_section_preprocessed_iter, layer_upperedge_withattr, "fine", value_fine)
-
+					layer_finepoints = regularpoints(layer_section_preprocessed_iter, 
+                                      					layer_upperedge, 
+                                           				"fine", 
+                                               			value_fine)
 					layer_finepoints.setName(f'layer_finepoints')
-					#QgsProject.instance().addMapLayer(layer_finepoints)
+					QgsProject.instance().addMapLayer(layer_finepoints)
      
 					############################################################################################################
-
-					layer_coarsepoints = regularpoints(layer_section_preprocessed_iter, layer_upperedge_withattr, "coarse", value_coarse)
-    
+     
+					layer_coarsepoints = regularpoints(layer_section_preprocessed_iter, 
+															layer_upperedge, 
+															"coarse", 
+															value_coarse)
 					layer_coarsepoints.setName(f'layer_coarsepoints')
-					#QgsProject.instance().addMapLayer(layer_coarsepoints)
-            
+					QgsProject.instance().addMapLayer(layer_coarsepoints)
+     
 					############################################################################################################
      
-					layer_crossingpoints = intersection(layer_section_preprocessed_iter, layer_upperedge_withattr, layer_crossing, "crossing")
-    
+					layer_crossingpoints = intersection(layer_section_preprocessed_iter,
+                                         					layer_upperedge,
+                                              				layer_crossing,
+                                                  			"crossing")
 					layer_crossingpoints.setName(f'layer_crossingpoints')
+					QgsProject.instance().addMapLayer(layer_crossingpoints)
      
 					############################################################################################################
      
-					layer_topopoints = intersection(layer_section_preprocessed_iter, layer_upperedge_withattr, layer_topo, "topo")
-    
+					layer_topopoints = intersection(layer_section_preprocessed_iter,
+																layer_upperedge,
+																layer_topo,
+																"topo")
 					layer_topopoints.setName(f'layer_topopoints')
+					QgsProject.instance().addMapLayer(layer_topopoints)
      
 					############################################################################################################
      
-					layer_centralpoints = intersection(layer_section_preprocessed_iter, layer_upperedge_withattr, layer_central, "central")
-    
+					layer_centralpoints = intersection(layer_section_preprocessed_iter,
+																	layer_upperedge,
+																	layer_central,
+																	"central")
 					layer_centralpoints.setName(f'layer_centralpoints')
+					QgsProject.instance().addMapLayer(layer_centralpoints)
      
 					############################################################################################################
 
-					layer_allpoints = processing.run('native:mergevectorlayers', {
-						'LAYERS': [
-							layer_originalvertices,
-							layer_finepoints,
-							layer_coarsepoints,
-							layer_crossingpoints,
-							layer_topopoints,
-							layer_centralpoints,
-						],
-						'CRS': None,
-						'OUTPUT': 'memory:',
-					})['OUTPUT']
-
+					layer_pointcollection = processing.run('native:mergevectorlayers', {
+											'LAYERS': [
+												layer_originalvertices,
+												layer_finepoints,
+												layer_coarsepoints,
+												layer_crossingpoints,
+												layer_topopoints,
+												layer_centralpoints,
+											],
+											'CRS': None,
+											'OUTPUT': 'memory:',
+										})['OUTPUT']
+     
 					if check_longitudinal:
-						ids_to_delete = [f.id() for f in layer_allpoints.getFeatures() if f['topic'] == 'central']
+						ids_to_delete = [f.id() for f in layer_pointcollection.getFeatures() if f['topic'] == 'central']
 						if ids_to_delete:
-							layer_allpoints.dataProvider().deleteFeatures(ids_to_delete)
-							layer_allpoints.updateExtents()
+							layer_pointcollection.dataProvider().deleteFeatures(ids_to_delete)
+							layer_pointcollection.updateExtents()
 
 					if check_latitudinal:
-						central_count = sum(1 for f in layer_allpoints.getFeatures() if f['topic'] == 'central')
+						central_count = sum(1 for f in layer_pointcollection.getFeatures() if f['topic'] == 'central')
 						if central_count != 1:
 							raise ValueError(
-								f'check_latitudinal is True, but layer_allpoints contains {central_count} '
+								f'check_latitudinal is True, but layer_pointcollection contains {central_count} '
 								f'feature(s) with topic="central" — exactly 1 is required.'
-						)
+							)
        
 					############################################################################################################
-     
-					layer_allpoints = heightsampling(layer_allpoints, 
-                                          				layer_dem, 
-                                               			layer_section_preprocessed_iter, 
-                                                   		layer_upperedge_withattr, 
-                                                      	field_diameter)
+	
+					layer_pointcollection = heightattribution(layer_pointcollection,
+																layer_dem,
+																layer_section_preprocessed_iter,
+																layer_upperedge,
+                                               					field_diameter)
      
 					############################################################################################################
-
+     
 					if check_latitudinal:
-						layer_allpoints = field_centerdist(layer_allpoints)
-     
-					############################################################################################################
-     
-					layoutparams_dict = layoutparams(layer_allpoints,
-                                      					value_scaleheight,
-                                           				value_scalelength,
-                                               			value_origin_x,
-                                                  		value_origin_y,
-                                                  		field_section,
-														field_crossing,
-														field_diameter,
-                                                    	value_table_labelminspace,
-                                                    	value_table_rowheightsmall,
-                                                     	value_table_rowheightlarge,
-                                                      	value_table_rowlength)
-     
-					############################################################################################################
-     
-					layer_allpoints = field_offset(layer_allpoints, layoutparams_dict, value_offsetalgo)
-				
-					layer_allpoints.setName(f'layer_allpoints')
-					QgsProject.instance().addMapLayer(layer_allpoints)
-     
+						layer_pointcollection = disttocenter(layer_pointcollection)
+ 
 					############################################################################################################
 					############################################################################################################
 					############################################################################################################
-
-					layer_layout_demline = layout_demline(layer_allpoints, layoutparams_dict)
      
-					layer_layout_upperedge = layout_upperedge(layer_allpoints, layoutparams_dict)
-     
-					layer_layout_loweredge = layout_loweredge(layer_allpoints, layoutparams_dict)
-     
-					layer_layout_crossing_circles = layout_crossing_circles(layer_allpoints, layoutparams_dict)
-
-					############################################################################################################
-     
-     				# ins GeoPackage speichern
-					for layer, name_suffix, style_key in [
-						(layer_layout_demline,          'DEM_Line',                  'DEM_Line'),
-						(layer_layout_upperedge,        'UpperEdge_Line',            'UpperEdge_Line'),
-      					(layer_layout_loweredge,        'LowerEdge_Line',            'LowerEdge_Line'),
-						(layer_layout_crossing_circles, 'CrossingsCircles_Polygons', 'CrossingCircles_Polygons')
-					]:
-     
-						layer.updateExtents()
-						layer_name = layoutparams_dict['value_dominantsection'] + '_' + name_suffix
-						gpkg_options = QgsVectorFileWriter.SaveVectorOptions()
-						gpkg_options.driverName = 'GPKG'
-						gpkg_options.layerName = layer_name
-						gpkg_options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
-						QgsVectorFileWriter.writeAsVectorFormatV2(
-							layer,
-							path_gpkg,
-							QgsProject.instance().transformContext(),
-							gpkg_options
-						)
-						if style_key in filepaths_STYLES:
-							gpkg_lyr = QgsVectorLayer(f'{path_gpkg}|layername={layer_name}', layer_name, 'ogr')
-							gpkg_lyr.loadNamedStyle(filepaths_STYLES[style_key])
-							gpkg_lyr.saveStyleToDatabase(layer_name, '', True, '')
-							del gpkg_lyr
-       
-					############################################################################################################
-     
-					return
-       
-					layer_layout_coarse = layout_coarse(layer_allpoints,
-                       										value_firstdemheight, 
-                       										value_firstupperedgeheight,
-                       										value_distance_firstrealvertex,
-                       										value_distance_lastrealvertex,
-                       										value_scaleheight,
-                       										value_scalelength,
-                       										layoutparams_dict,
-                                 							check_latitudinal)
-     
-					############################################################################################################
-     
-					layer_layout_topo = layout_topo(layer_allpoints, 
-														value_firstdemheight, 
-														value_firstupperedgeheight,
-														value_distance_firstrealvertex,
-														value_distance_lastrealvertex,
+					layoutparams_dict = layoutparams(layer_pointcollection,
 														value_scaleheight,
 														value_scalelength,
-														layoutparams_dict,
-              											field_topo,
-                         								check_latitudinal)
+														value_table_origin_x,
+														value_table_origin_y,
+														field_section,
+														field_crossing,
+														field_diameter,
+														field_topo,
+														field_central,
+														value_table_cell_minwidth,
+														value_table_rowsmall_height,
+														value_table_rowlarge_height,
+														value_table_labelbox_width,
+														value_table_metainfolabel_height,
+														check_elongation,
+														check_longitudinal,
+														check_latitudinal,
+														value_offsetalgo,
+              											value_bb,
+                         								value_bb_start,
+                                 						value_bb_end,
+														value_sectioniterator,
+														value_sectioniterator_max)
      
 					############################################################################################################
      
-					layer_layout_crossing = layout_crossing(layer_allpoints, 
-																value_firstdemheight, 
-																value_firstupperedgeheight,
-																value_distance_firstrealvertex,
-																value_distance_lastrealvertex,
-																value_scaleheight,
-																value_scalelength,
-																layoutparams_dict,
-              													field_crossing,
-                           										check_latitudinal)
-     
-     				############################################################################################################
-     
-					layer_layout_section = layout_section(layer_allpoints,
-                        									value_firstdemheight,
-															value_maxdistance,
-                        									value_scaleheight,
-                        									value_scalelength,
-                        									layoutparams_dict,
-                                 							check_latitudinal)
+					# value_offsetting_sql_table selects the points the OLD offsetting logic captured
+					# (the former "withoffset" set): everything EXCEPT the "fine" points and the two coarse
+					# anchors - the first coarse (minimum coarse distance) and the last coarse, but only if it
+					# sits at the profile end (its distance equals the overall maximum distance).
+					# TODO: value_offsetting_sql_labelband ist noch ein Platzhalter.
+					value_offsetting_sql_table = "NOT (\"topic\" = 'fine' OR (\"topic\" = 'coarse' AND \"distance\" = minimum(\"distance\", filter:=\"topic\" = 'coarse')) OR (\"topic\" = 'coarse' AND \"distance\" = maximum(\"distance\")))"
+					value_offsetting_sql_labelband = "\"topic\" = 'crossing'"
+					layer_pointcollection = offsetting(layer_pointcollection, 
+                                        				layoutparams_dict, 
+                                            			value_offsetting_sql_table, 
+                                               			value_offsetting_sql_labelband)
+					layer_pointcollection.setName(f'layer_pointcollection')
+					QgsProject.instance().addMapLayer(layer_pointcollection)
      
 					############################################################################################################
-     
-					layer_layout_fixed = layout_fixed(layer_allpoints,
-                      									layoutparams_dict,
-                      									value_maxdistance,
-                      									value_scaleheight,
-                      									value_scalelength)
-     
-					############################################################################################################
-     
-					layer_layout_central = layout_central(layer_allpoints,
-															value_firstdemheight, 
-															value_firstupperedgeheight,
-															value_distance_firstrealvertex,
-															value_distance_lastrealvertex,
-															value_scaleheight,
-															value_scalelength,
-															layoutparams_dict,
-															field_central,
-															check_latitudinal)
-     
-					############################################################################################################
-    
-					layer_layout_alllines = processing.run('native:mergevectorlayers', {
-						'LAYERS': [
-							layer_layout_coarse,
-							layer_layout_topo,
-							layer_layout_crossing,
-							layer_layout_section,
-							layer_layout_fixed,
-							layer_layout_central
-						],
-						'OUTPUT': 'memory:',
-					})['OUTPUT']
 
+					# ins GeoPackage speichern
+					layer_pointcollection.updateExtents()
+					layer_name = layoutparams_dict['value_dominantsection'] + '_AllPoints'
+					gpkg_options = QgsVectorFileWriter.SaveVectorOptions()
+					gpkg_options.driverName = 'GPKG'
+					gpkg_options.layerName = layer_name
+					gpkg_options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
+					QgsVectorFileWriter.writeAsVectorFormatV2(
+						layer_pointcollection,
+						path_gpkg,
+						QgsProject.instance().transformContext(),
+						gpkg_options
+					)
+					if 'AllPoints' in filepaths_STYLES:
+						gpkg_lyr = QgsVectorLayer(f'{path_gpkg}|layername={layer_name}', layer_name, 'ogr')
+						gpkg_lyr.loadNamedStyle(filepaths_STYLES['AllPoints'])
+						gpkg_lyr.saveStyleToDatabase(layer_name, '', True, '')
+						del gpkg_lyr
+
+					############################################################################################################
+					############################################################################################################
+					############################################################################################################
+     
+					layer_layout_demline = layout_demline(layer_pointcollection, layoutparams_dict)
+     
+					layer_layout_upperedge = layout_upperedge(layer_pointcollection, layoutparams_dict)
+     
+					layer_layout_loweredge = layout_loweredge(layer_pointcollection, layoutparams_dict)
+     
+					layer_layout_crossing_circles = layout_crossing_circles(layer_pointcollection, layoutparams_dict)
+     
+					# ins GeoPackage speichern
+					for layer, name_suffix, style_key in [
+							(layer_layout_demline,          'DEM_Line',                  'DEM_Line'),
+							(layer_layout_upperedge,        'UpperEdge_Line',            'UpperEdge_Line'),
+							(layer_layout_loweredge,        'LowerEdge_Line',            'LowerEdge_Line'),
+							(layer_layout_crossing_circles, 'CrossingsCircles_Polygons', 'CrossingCircles_Polygons')
+					]:
+						 
+							layer.updateExtents()
+							layer_name = layoutparams_dict['value_dominantsection'] + '_' + name_suffix
+							gpkg_options = QgsVectorFileWriter.SaveVectorOptions()
+							gpkg_options.driverName = 'GPKG'
+							gpkg_options.layerName = layer_name
+							gpkg_options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
+							QgsVectorFileWriter.writeAsVectorFormatV2(
+								layer,
+								path_gpkg,
+								QgsProject.instance().transformContext(),
+								gpkg_options
+							)
+							if style_key in filepaths_STYLES:
+								gpkg_lyr = QgsVectorLayer(f'{path_gpkg}|layername={layer_name}', layer_name, 'ogr')
+								gpkg_lyr.loadNamedStyle(filepaths_STYLES[style_key])
+								gpkg_lyr.saveStyleToDatabase(layer_name, '', True, '')
+								del gpkg_lyr
+
+					############################################################################################################
+     
+					layer_layout_coarse = layout_coarse(layer_pointcollection, layoutparams_dict)
+     
+					layer_layout_coarse.setName(f'layer_layout_coarse')
+					QgsProject.instance().addMapLayer(layer_layout_coarse)
+     
+     
+					layer_layout_topo = layout_topo(layer_pointcollection, layoutparams_dict)
+						 
+					layer_layout_topo.setName(f'layer_layout_topo')
+					QgsProject.instance().addMapLayer(layer_layout_topo)
+     
+     
+					layer_layout_crossing = layout_crossing(layer_pointcollection, layoutparams_dict)
+						 
+					layer_layout_crossing.setName(f'layer_layout_crossing')
+					QgsProject.instance().addMapLayer(layer_layout_crossing)
+     
+     
+					layer_layout_section = layout_section(layer_pointcollection, layoutparams_dict)
+		  
+					layer_layout_section.setName(f'layer_layout_section')
+					QgsProject.instance().addMapLayer(layer_layout_section)
+     
+     
+					layer_layout_central = layout_central(layer_pointcollection, layoutparams_dict)
+		  
+					layer_layout_central.setName(f'layer_layout_central')
+					QgsProject.instance().addMapLayer(layer_layout_central)
+     
+     
+					layer_layout_fixed = layout_fixed(layer_pointcollection, layoutparams_dict)
+		  
+					layer_layout_fixed.setName(f'layer_layout_fixed')
+					QgsProject.instance().addMapLayer(layer_layout_fixed)
+     
+					############################################################################################################
+     
+					layer_layout_alllines = processing.run('native:mergevectorlayers', {
+											'LAYERS': [
+												layer_layout_coarse,
+												layer_layout_topo,
+												layer_layout_crossing,
+												layer_layout_section,
+												layer_layout_fixed,
+												layer_layout_central
+											],
+											'OUTPUT': 'memory:',
+										})['OUTPUT']
 
 					# ins GeoPackage speichern
 					layer_layout_alllines.updateExtents()
-					layer_name = value_dominantsection + '_Layout_Lines'
+					layer_name = layoutparams_dict['value_dominantsection'] + '_Layout_Lines'
 					gpkg_options = QgsVectorFileWriter.SaveVectorOptions()
 					gpkg_options.driverName = 'GPKG'
 					gpkg_options.layerName = layer_name
@@ -605,114 +626,33 @@ class Schnitterstellung:
 						gpkg_lyr.loadNamedStyle(filepaths_STYLES['Layout_Lines'])
 						gpkg_lyr.saveStyleToDatabase(layer_name, '', True, '')
 						del gpkg_lyr
-      
+     
 					############################################################################################################
      
-					layer_layout_points = layout_points(layer_allpoints,
-														value_bb,
-                                         				value_bb_start,
-                                         				value_bb_end,
-														value_layoutheight,
-														layoutparams_dict)
-
-					layer_layout_points.updateExtents()
-					layer_name = value_dominantsection + '_Layout_Points'
+					layer_layout_textpoints = layout_textpoints(layer_pointcollection, layoutparams_dict)
+     
+					layer_layout_textpoints.setName(f'layer_layout_textpoints')
+					QgsProject.instance().addMapLayer(layer_layout_textpoints)
+     
+					# ins GeoPackage speichern
+					layer_layout_textpoints.updateExtents()
+					layer_name = layoutparams_dict['value_dominantsection'] + '_Layout_Textpoints'
 					gpkg_options = QgsVectorFileWriter.SaveVectorOptions()
 					gpkg_options.driverName = 'GPKG'
 					gpkg_options.layerName = layer_name
 					gpkg_options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
 					QgsVectorFileWriter.writeAsVectorFormatV2(
-						layer_layout_points,
+						layer_layout_textpoints,
 						path_gpkg,
 						QgsProject.instance().transformContext(),
 						gpkg_options
 					)
-					if 'Layout_Points' in filepaths_STYLES:
+					if 'Layout_Textpoints' in filepaths_STYLES:
 						gpkg_lyr = QgsVectorLayer(f'{path_gpkg}|layername={layer_name}', layer_name, 'ogr')
-						gpkg_lyr.loadNamedStyle(filepaths_STYLES['Layout_Points'])
+						gpkg_lyr.loadNamedStyle(filepaths_STYLES['Layout_Textpoints'])
 						gpkg_lyr.saveStyleToDatabase(layer_name, '', True, '')
 						del gpkg_lyr
-
      
+					############################################################################################################
      
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-     
-       
-				return
-
-    			############################################################################################################
-
-    
-				############################################################################################################
-    
-				layer_layout_section = layout_section(layer_allpoints, 
-                                               					value_maxdistance,
-																value_firstdemheight, 
-																value_firstupperedgeheight,
-																value_distance_firstrealvertex,
-																value_distance_lastrealvertex,
-																value_scaleheight,
-																value_scalelength,
-																layoutparams_dict,
-																check_latitudinal,
-              													field_section)
-          
-				############################################################################################################
-    
-				layer_layout_fixed = layout_fixed(layer_allpoints,
-														layoutparams_dict,
-														value_maxdistance,
-														value_scaleheight,
-														value_scalelength)
-
-				layer_layout_alllines = processing.run('native:mergevectorlayers', {
-					'LAYERS': [
-						layer_layout_coarse,
-						layer_layout_topo,
-						layer_layout_crossing,
-						layer_layout_section,
-						layer_layout_fixed,
-					],
-					'OUTPUT': 'memory:',
-				})['OUTPUT']
-
-				# ins GeoPackage speichern
-				layer_layout_alllines.updateExtents()
-				layer_name = value_dominantsection + '_Layout_Lines'
-				gpkg_options = QgsVectorFileWriter.SaveVectorOptions()
-				gpkg_options.driverName = 'GPKG'
-				gpkg_options.layerName = layer_name
-				gpkg_options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
-				QgsVectorFileWriter.writeAsVectorFormatV2(
-					layer_layout_alllines,
-					path_gpkg,
-					QgsProject.instance().transformContext(),
-					gpkg_options
-				)
-				if 'Layout_Lines' in filepaths_STYLES:
-					gpkg_lyr = QgsVectorLayer(f'{path_gpkg}|layername={layer_name}', layer_name, 'ogr')
-					gpkg_lyr.loadNamedStyle(filepaths_STYLES['Layout_Lines'])
-					gpkg_lyr.saveStyleToDatabase(layer_name, '', True, '')
-					del gpkg_lyr
-
-				
-	
+			

@@ -1,33 +1,33 @@
 import processing
 
-def preprocessing_section(line_layer, polygon_layer):
+def preprocessing_section(layer_line, layer_polygon):
     
-    clipped = processing.run("native:clip", {
-        'INPUT': line_layer,
-        'OVERLAY': polygon_layer,
+    layer_line_clipped = processing.run("native:clip", {
+        'INPUT': layer_line,
+        'OVERLAY': layer_polygon,
         'OUTPUT': 'memory:',
     })['OUTPUT']
 
-    single = processing.run("native:multiparttosingleparts", {
-        'INPUT': clipped,
+    layer_line_single = processing.run("native:multiparttosingleparts", {
+        'INPUT': layer_line_clipped,
         'OUTPUT': 'memory:',
     })['OUTPUT']
 
-    diss = processing.run("native:dissolve", {
-        'INPUT': single,
+    layer_line_diss = processing.run("native:dissolve", {
+        'INPUT': layer_line_single,
         'FIELD': [],
         'SEPARATE_DISJOINT': True,
         'OUTPUT': 'memory:',
     })['OUTPUT']
 
-    single = processing.run("native:multiparttosingleparts", {
-        'INPUT': diss,
+    layer_line_single = processing.run("native:multiparttosingleparts", {
+        'INPUT': layer_line_diss,
         'OUTPUT': 'memory:',
     })['OUTPUT']
 
-    single.dataProvider().deleteAttributes(
-        list(range(single.fields().count()))
+    layer_line_single.dataProvider().deleteAttributes(
+        list(range(layer_line_single.fields().count()))
     )
-    single.updateFields()
+    layer_line_single.updateFields()
 
-    return single
+    return layer_line_single
