@@ -3,7 +3,7 @@ from qgis.core import (
     QgsExpression, QgsExpressionContext, QgsExpressionContextUtils,
 )
 from qgis.PyQt.QtCore import QVariant
-from .calculation_offsets.distancelist import DistanceList
+from .offsetspacing import OffsetSpacing
 
 def offsetting(layer_points, layoutparams_dict, value_offsetting_sql_table, value_offsetting_sql_labelband):
 
@@ -54,7 +54,7 @@ def offsetting(layer_points, layoutparams_dict, value_offsetting_sql_table, valu
         if not group_feats:
             return
 
-        list_distances = DistanceList(feat['distance'] for feat in group_feats)
+        list_distances = OffsetSpacing(feat['distance'] for feat in group_feats)
 
         if value_offsetalgo == 'Min-Gap Spacing':
             list_offsets = list_distances.mingapspacing(maxdistance, minspace, anchor_ends=True)
